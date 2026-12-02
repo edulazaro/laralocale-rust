@@ -1,0 +1,26 @@
+[package]
+name = "laralocale"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "The current locale for Laravel Rust: get_locale, set_locale and a middleware that detects it per request."
+repository = "https://github.com/edulazaro/laralocale-rust"
+readme = "README.md"
+keywords = ["laravel", "locale", "i18n", "localization", "middleware"]
+categories = ["web-programming", "internationalization"]
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
+
+[dependencies]
+laravel-rust = { version = "0.1", default-features = false }
+form_urlencoded = "1"
+tokio = { version = "1", features = ["rt"] }
+tracing = "0.1"
+
+[features]
+default = ["minijinja"]
+# Registers the `locale()` function in the MiniJinja views.
+minijinja = ["laravel-rust/minijinja"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }
