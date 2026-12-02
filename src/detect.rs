@@ -1,17 +1,23 @@
 use laravel::http::{Middleware, Next, Request, Response};
 
 use crate::config::{DetectSource, LocaleConfig};
-use crate::locale;
+use crate::locale::{config, with_locale};
 
-/// Resolves the locale of each request and keeps it for the rest of the request.
+/// A convenience that resolves the locale of each request from several sources and keeps it for
+/// the rest of the request.
+///
+/// Laravel Rust's own localization has no such middleware: there you call
+/// `set_locale(request.preferred_locale())` yourself. Use `DetectLocale` when the visitor can
+/// also choose a language in the session, a cookie or the query string.
 ///
 /// It tries the sources of `detect.sources` in order and takes the first value that is a
 /// supported locale. A value that is not supported is skipped, and when no source yields one the
-/// request gets the configured `locale`. After it, `get_locale` returns the result, and a later
+/// request gets the configured `locale`. After it, `locale()` returns the result, and a later
 /// middleware or handler may call `set_locale` to change it for the rest of the request.
 ///
-/// The provider adds it to the end of the `web` group, after the session starts. Add it to the
-/// `api` group, or to a single route, yourself.
+/// It is not added by default. `LaralocaleServiceProvider::new().with_detection()` appends it to
+/// the `web` group, after the session starts, or you attach it to the `api` group or to a single
+/// route yourself.
 ///
 /// ```ignore
 /// route.get("/", home).middleware(DetectLocale);
@@ -42,12 +48,10 @@ impl DetectLocale {
 
 impl Middleware for DetectLocale {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let app = laravel::config();
-        let fallback = LocaleConfig::default();
-        let config = app.get::<LocaleConfig>().unwrap_or(&fallback);
-        let detected = Self::resolve(&request, config);
+        let config = config();
+        let detected = Self::resolve(&request, &config);
 
-        Ok(locale::with_locale(detected, next.run(request)).await)
+        Ok(with_locale(detected, next.run(request)).await)
     }
 }
 

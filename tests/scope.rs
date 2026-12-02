@@ -1,30 +1,28 @@
 mod common;
 
-use laralocale::{get_fallback_locale, get_locale, is_locale, set_locale, with_locale};
+use laralocale::{fallback_locale, locale, set_locale, with_locale};
 use laravel::testing::prelude::*;
 
 use common::{AssertsBody as _, app, catalan};
 
 #[tokio::test]
 async fn outside_an_application_the_defaults_are_english() {
-    assert_eq!(get_locale(), "en");
-    assert_eq!(get_fallback_locale(), "en");
-    assert!(is_locale("en"));
-    assert!(!is_locale("es"));
+    assert_eq!(locale(), "en");
+    assert_eq!(fallback_locale(), "en");
 }
 
 #[tokio::test]
 async fn set_locale_outside_a_scope_is_ignored() {
     set_locale("es");
 
-    assert_eq!(get_locale(), "en");
+    assert_eq!(locale(), "en");
 }
 
 #[laravel::test(app = app)]
 async fn outside_a_request_the_application_defaults_apply(app: Application) {
     app.scope(async || {
-        assert_eq!(get_locale(), "en");
-        assert_eq!(get_fallback_locale(), "en");
+        assert_eq!(locale(), "en");
+        assert_eq!(fallback_locale(), "en");
     })
     .await;
 }
@@ -32,9 +30,8 @@ async fn outside_a_request_the_application_defaults_apply(app: Application) {
 #[laravel::test(app = catalan)]
 async fn the_configured_defaults_apply_outside_a_request(app: Application) {
     app.scope(async || {
-        assert_eq!(get_locale(), "ca");
-        assert_eq!(get_fallback_locale(), "es");
-        assert!(is_locale("ca"));
+        assert_eq!(locale(), "ca");
+        assert_eq!(fallback_locale(), "es");
     })
     .await;
 }
@@ -43,17 +40,16 @@ async fn the_configured_defaults_apply_outside_a_request(app: Application) {
 async fn with_locale_scopes_a_job_or_a_command(app: Application) {
     app.scope(async || {
         let result = with_locale("es", async {
-            assert_eq!(get_locale(), "es");
-            assert!(is_locale("es"));
+            assert_eq!(locale(), "es");
 
             tokio::task::yield_now().await;
 
-            get_locale()
+            locale()
         })
         .await;
 
         assert_eq!(result, "es");
-        assert_eq!(get_locale(), "en");
+        assert_eq!(locale(), "en");
     })
     .await;
 }
@@ -65,17 +61,17 @@ async fn with_locale_nests_and_set_locale_stays_inside_the_scope(app: Applicatio
             with_locale("ca", async {
                 set_locale("pt-BR");
 
-                assert_eq!(get_locale(), "pt-BR");
+                assert_eq!(locale(), "pt-BR");
             })
             .await;
 
-            assert_eq!(get_locale(), "es");
+            assert_eq!(locale(), "es");
 
             set_locale("ca");
         })
         .await;
 
-        assert_eq!(get_locale(), "en");
+        assert_eq!(locale(), "en");
     })
     .await;
 }
@@ -84,7 +80,7 @@ async fn with_locale_nests_and_set_locale_stays_inside_the_scope(app: Applicatio
 async fn the_fallback_locale_does_not_follow_the_current_one(app: Application) {
     app.scope(async || {
         with_locale("es", async {
-            assert_eq!(get_fallback_locale(), "en");
+            assert_eq!(fallback_locale(), "en");
         })
         .await;
     })
@@ -102,7 +98,7 @@ async fn set_locale_does_not_outlive_the_request(app: Application) {
     app.get("/switch").await.assert_ok();
     app.get("/locale").await.assert_body("en");
 
-    app.scope(async || assert_eq!(get_locale(), "en")).await;
+    app.scope(async || assert_eq!(locale(), "en")).await;
 }
 
 #[laravel::test(app = app)]
@@ -135,7 +131,7 @@ async fn a_scope_around_the_test_does_not_leak_into_requests(app: Application) {
         app.get("/locale").await.assert_body("en");
         app.get("/locale?locale=es").await.assert_body("es");
 
-        assert_eq!(get_locale(), "pt-BR");
+        assert_eq!(locale(), "pt-BR");
     })
     .await;
 }

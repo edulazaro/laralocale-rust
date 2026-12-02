@@ -172,7 +172,7 @@ async fn without_a_supported_list_only_the_default_is_supported(app: Application
 }
 
 #[laravel::test(app = common::manual)]
-async fn the_middleware_is_not_added_when_the_provider_is_told_not_to(app: Application) {
+async fn detection_is_not_on_unless_the_provider_asks_for_it(app: Application) {
     app.get("/locale?locale=es").await.assert_body("en");
     app.get("/api/detected?locale=es").await.assert_body("es");
 }

@@ -3,32 +3,35 @@ use std::future::Future;
 
 use laravel::context::Context;
 
-use crate::config::LocaleConfig;
+use crate::config::{LocaleConfig, find};
 
 tokio::task_local! {
     static CURRENT: RefCell<String>;
 }
 
-/// The locale of the current request or scope.
+/// The current language, such as `en`: the one `set_locale` chose for this request, command or
+/// job, or else `APP_LOCALE`.
 ///
-/// Inside a request that went through `DetectLocale`, or inside `with_locale`, it is the locale
-/// of that unit of work. Anywhere else it is the configured default, `locale` in `LocaleConfig`.
-pub fn get_locale() -> String {
+/// It is `laravel::lang::locale()` in Laravel Rust's own localization.
+pub fn locale() -> String {
     CURRENT
         .try_with(|current| current.borrow().clone())
-        .unwrap_or_else(|_| configured(|config| config.locale.clone()))
+        .unwrap_or_else(|_| config().locale)
 }
 
-/// Change the locale for the rest of the current request or scope.
+/// Sets the language of the rest of the current request, command or job, such as `es` or `pt_BR`.
 ///
-/// Every `get_locale` after it, in the handler, the views and the middleware that run later,
-/// returns the new locale. Other requests are not affected. Nothing is validated: the locale
-/// does not have to be a supported one.
+/// Every `locale()` after it, in the handler, the views and the middleware that run later,
+/// returns the new language. Concurrent requests keep their own. Nothing is validated: the
+/// locale does not have to be one the application speaks.
 ///
-/// Outside a request or `with_locale` there is nowhere to keep the locale, so the call is ignored
-/// and a warning is logged.
-pub fn set_locale(locale: &str) {
-    let stored = CURRENT.try_with(|current| *current.borrow_mut() = locale.to_owned());
+/// Outside a request, which has its own scope, and outside `with_locale`, there is nowhere to
+/// keep the language, so the call is ignored and a warning is logged.
+///
+/// It is `laravel::lang::set_locale` in Laravel Rust's own localization.
+pub fn set_locale(locale: impl Into<String>) {
+    let locale = locale.into();
+    let stored = CURRENT.try_with(|current| *current.borrow_mut() = locale.clone());
 
     if stored.is_err() {
         tracing::warn!(
@@ -38,25 +41,58 @@ pub fn set_locale(locale: &str) {
     }
 }
 
-/// Whether the current locale is exactly this one.
-pub fn is_locale(locale: &str) -> bool {
-    get_locale() == locale
+/// The fallback language, `APP_FALLBACK_LOCALE`: the one translations fall back to. It does not
+/// follow the current locale.
+pub fn fallback_locale() -> String {
+    config().fallback_locale
 }
 
-/// The configured fallback locale, `fallback_locale` in `LocaleConfig`.
-pub fn get_fallback_locale() -> String {
-    configured(|config| config.fallback_locale.clone())
+/// The languages the application speaks: `APP_LOCALE` followed by the languages that have a
+/// `{locale}.json` file in the `lang` directory, or the `supported` list of `LocaleConfig` when
+/// it is set.
+pub fn locales() -> Vec<String> {
+    config().locales()
 }
 
-/// Run a future with a locale, for jobs, commands and tests.
+/// The language of the application that best matches `preferred`, a list of language tags such
+/// as `es-mx`, most preferred first, or `APP_LOCALE` when none matches.
 ///
-/// The locale applies to the future and to what it awaits, and is gone when it ends. Scopes nest,
-/// and a `set_locale` inside one does not leak into the one around it. A task you spawn with
-/// `tokio::spawn` does not inherit it: wrap its future in `with_locale` as well.
+/// `es-MX` matches `es`, `pt` matches `pt_BR`, case and `-` versus `_` are ignored, and the
+/// wildcard `*` stands for `APP_LOCALE`.
+pub fn negotiate(preferred: &[String]) -> String {
+    let config = config();
+    let locales = config.locales();
+
+    for tag in preferred {
+        if tag == "*" {
+            return config.locale;
+        }
+
+        if let Some(found) = find(&locales, tag) {
+            return found.to_owned();
+        }
+    }
+
+    config.locale
+}
+
+/// The languages to look in for `locale`, in order: the locale, its language without the region
+/// (`pt` for `pt_BR`), and the same for `APP_FALLBACK_LOCALE`, without repeats.
+///
+/// `candidates("pt_BR")` is `["pt_BR", "pt", "en"]` with the default fallback.
+pub fn candidates(locale: &str) -> Vec<String> {
+    config().candidates(locale)
+}
+
+/// Runs a future in a language, for jobs, commands and tests.
+///
+/// The language applies to the future and to what it awaits, and is gone when it ends. Scopes
+/// nest, and a `set_locale` inside one does not leak into the one around it. A task you spawn
+/// with `tokio::spawn` does not inherit it: wrap its future in `with_locale` as well.
 ///
 /// ```ignore
 /// laralocale::with_locale("es", async {
-///     assert_eq!(laralocale::get_locale(), "es");
+///     assert_eq!(laralocale::locale(), "es");
 /// })
 /// .await;
 /// ```
@@ -64,17 +100,12 @@ pub async fn with_locale<F: Future>(locale: impl Into<String>, future: F) -> F::
     CURRENT.scope(RefCell::new(locale.into()), future).await
 }
 
-/// Reads a setting of the application's `LocaleConfig`, or of the defaults when there is no
-/// application, such as in a plain `tokio` test.
-fn configured(read: impl Fn(&LocaleConfig) -> String) -> String {
+/// A copy of the application's `LocaleConfig`, or its defaults when there is no application,
+/// such as in a plain `tokio` test.
+pub(crate) fn config() -> LocaleConfig {
     if Context::current().is_none() {
-        return read(&LocaleConfig::default());
+        return LocaleConfig::default();
     }
 
-    let config = laravel::config();
-
-    match config.get::<LocaleConfig>() {
-        Some(section) => read(section),
-        None => read(&LocaleConfig::default()),
-    }
+    laravel::config().get::<LocaleConfig>().cloned().unwrap_or_default()
 }
